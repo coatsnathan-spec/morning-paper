@@ -12,7 +12,7 @@ sections:
     sources:
       - {name: Church Centered Missions, url: "https://churchcenteredmissions.org/articles/"}
       - {name: Reaching and Teaching, url: "https://rtim.org/blog/"}
-  - title: Biblical Counseling and Soul Care
+  - title: Biblical Counseling
     type: article
     sources:
       - {name: ACBC, url: "https://biblicalcounseling.com/resource-library/articles/"}
