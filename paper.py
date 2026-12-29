@@ -174,8 +174,8 @@ def build(items, missing, path, today):
                   Paragraph(escape(it["by"]), body)]
         story += [Paragraph(escape(p), body) for p in it["paras"]]
         story.append(Paragraph(f'<a href="{escape(it["url"])}" color="#1a4f8b">Source</a> · <a href="#front" color="#1a4f8b">Back to front page</a>', body))
-    Doc(str(path), pagesize=(4.5*inch, 7.5*inch), leftMargin=28, rightMargin=28,
-        topMargin=30, bottomMargin=30, title=CFG["name"]).build(story)
+    Doc(str(path), pagesize=(8.5*inch, 11*inch), leftMargin=72, rightMargin=72,
+        topMargin=72, bottomMargin=72, title=CFG["name"]).build(story)
 
 def send(path, today):
     addr = os.environ.get("GMAIL_ADDRESS", "").strip()
