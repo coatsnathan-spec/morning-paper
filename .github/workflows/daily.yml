@@ -25,6 +25,7 @@ jobs:
         env:
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          ESV_API_KEY: ${{ secrets.ESV_API_KEY }}
           SAVE_PLACE: ${{ github.event_name == 'schedule' || inputs.save_place }}
       - name: Save books and place
         run: |
