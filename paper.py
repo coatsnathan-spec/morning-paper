@@ -9,7 +9,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak, Image
 
 ROOT = Path(__file__).parent
 CFG = yaml.safe_load((ROOT / "settings.yaml").read_text())
@@ -172,9 +172,15 @@ def build(items, missing, path, today):
     def marked(text, style, key, label):
         p = Paragraph(text, style); p.key, p.label = key, label; return p
 
-    story = [Spacer(1, 1.8*inch), Paragraph(escape(CFG["name"]), cover), Spacer(1, 18),
-             Paragraph(today.strftime("%A, %B %d, %Y"), center), PageBreak(),
-             marked("Today’s Reading", head, "front", "Today’s Reading")]
+    story = [Spacer(1, 0.4*inch), Paragraph(escape(CFG["name"]), cover), Spacer(1, 12),
+             Paragraph(today.strftime("%A, %B %d, %Y"), center)]
+    art = ROOT / "cover.jpg"
+    if art.exists():
+        try:
+            story += [Spacer(1, 24), Image(str(art), width=6*inch, height=5.8*inch, kind="proportional")]
+        except Exception as e:
+            print(f"cover art skipped: {e}")
+    story += [PageBreak(), marked("Today’s Reading", head, "front", "Today’s Reading")]
     for i, (section, it) in enumerate(items):
         link = f'<a href="{escape(it["url"])}" color="#1a4f8b">{escape(it["url"])}</a>'
         story.append(Paragraph(f'<a href="#s{i}" color="#000000">{escape(section)}: {escape(it["title"])}</a> ({link}) · {minutes(it)} min', body))
