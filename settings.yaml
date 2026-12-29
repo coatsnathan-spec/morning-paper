@@ -25,7 +25,7 @@ sections:
     type: article
     sources:
       - {name: 9Marks, url: "https://www.9marks.org/articles/"}
-      - {name: Reformation21, url: "https://www.reformation21.org/blog"}
+      -       - {name: The Gospel Coalition, url: "https://www.thegospelcoalition.org/topics/pastoral-ministry/"}
       - {name: For The Church, url: "https://ftc.co/blog/resource-library/series-index/pastoral-ministry-collection/"}
       - {name: Founders, url: "https://founders.org/articles/"}
       - {name: CCEF, url: "https://www.ccef.org/resources/"}
