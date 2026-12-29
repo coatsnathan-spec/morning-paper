@@ -1,0 +1,223 @@
+import datetime as dt, json, os, re, smtplib, sys, time, urllib.robotparser
+from email.message import EmailMessage
+from html import escape
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+from zoneinfo import ZoneInfo
+import feedparser, requests, trafilatura, yaml
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
+
+ROOT = Path(__file__).parent
+CFG = yaml.safe_load((ROOT / "settings.yaml").read_text())
+STATE = ROOT / "state.json"
+UA = {"User-Agent": "MorningPaper/1.0 (personal reader)"}
+words = lambda t: len(t.split())
+
+def fetch(url, tries=3):
+    robots = urllib.robotparser.RobotFileParser()
+    root = "{0.scheme}://{0.netloc}".format(urlparse(url))
+    try:
+        r = requests.get(root + "/robots.txt", headers=UA, timeout=20)
+        robots.parse(r.text.splitlines() if r.ok else [])
+    except requests.RequestException:
+        robots.parse([])
+    if not robots.can_fetch(UA["User-Agent"], url):
+        raise RuntimeError("blocked by robots.txt: " + url)
+    for n in range(tries):
+        try:
+            r = requests.get(url, headers=UA, timeout=30)
+            r.raise_for_status()
+            return r
+        except requests.RequestException:
+            if n == tries - 1: raise
+            time.sleep(10 * (n + 1))
+
+# ---------- books ----------
+def split_book(text, size):
+    text = text.replace("\r", "")
+    text = re.sub(r"\[\d+\]", "", text)
+    paras = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text)]
+    paras = [p for p in paras if p and not re.fullmatch(r"[_\W\d]+", p)]
+    parts, cur, n = [], [], 0
+    for p in paras:
+        if cur and n + words(p) / 2 > size:
+            parts.append(cur); cur, n = [], 0
+        cur.append(p); n += words(p)
+    if cur: parts.append(cur)
+    return parts
+
+def portions(book):
+    path = ROOT / "books" / (book["id"] + ".json")
+    if not path.exists():
+        r = fetch(book["url"]); r.encoding = "utf-8"
+        parts = split_book(r.text, CFG["book_portion_words"])
+        if len(parts) < 20:
+            raise RuntimeError(f"{book['title']}: download looks wrong ({len(parts)} portions)")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(parts, ensure_ascii=False, indent=1))
+    return json.loads(path.read_text())
+
+def book_item(section, state):
+    pos = state["books"].setdefault(section["title"], {"book": 0, "part": 0})
+    if pos["book"] >= len(section["books"]):
+        raise RuntimeError("all books finished; add another in settings.yaml")
+    book = section["books"][pos["book"]]
+    parts = portions(book)
+    i = pos["part"]
+    pos["part"] += 1
+    if pos["part"] >= len(parts):
+        pos.update(book=pos["book"] + 1, part=0)
+    return {"title": book["title"], "by": f"{book['author']} · portion {i+1} of {len(parts)}",
+            "paras": parts[i], "url": book["url"]}
+
+# ---------- articles ----------
+SKIP = re.compile(r"/(tag|category|author|page|topic|topic-index|series|series-index|about|donate|store|podcast|events?)(/|$)")
+
+def links(src):
+    feed_url = src.get("feed")
+    page = None
+    if not feed_url:
+        page = fetch(src["url"]).text
+        m = re.search(r'<link[^>]+application/(?:rss|atom)\+xml[^>]*>', page)
+        h = m and re.search(r'href=["\']([^"\']+)', m.group())
+        feed_url = h and urljoin(src["url"], h.group(1))
+    if feed_url:
+        try:
+            found = [e.link for e in feedparser.parse(fetch(feed_url).content).entries if "link" in e]
+            if found: return found
+        except Exception as e:
+            print(f"  feed failed for {src['name']}: {e}")
+    page = page or fetch(src["url"]).text
+    host = urlparse(src["url"]).netloc
+    out = []
+    for h in re.findall(r'<a[^>]+href=["\']([^"\'#?]+)', page):
+        u = urljoin(src["url"], h)
+        slug = u.rstrip("/").split("/")[-1]
+        if urlparse(u).netloc == host and not SKIP.search(u) and slug.count("-") >= 3 and u not in out:
+            out.append(u)
+    return out
+
+def article_item(section, state, cap):
+    srcs = section["sources"]
+    turn = state["turn"].get(section["title"], 0)
+    for step in range(len(srcs)):
+        src = srcs[(turn + step) % len(srcs)]
+        state["turn"][section["title"]] = (turn + step + 1) % len(srcs)
+        try:
+            new = [u for u in links(src) if u not in state["seen"]][:8]
+            found = []
+            for u in new:
+                try:
+                    data = trafilatura.bare_extraction(fetch(u, 2).text, url=u, with_metadata=True)
+                except Exception as e:
+                    print(f"  skipped {u}: {e}"); continue
+                if data and not isinstance(data, dict): data = data.as_dict()
+                text = (data or {}).get("text") or ""
+                # short pages are usually teasers, videos or paywalls
+                if words(text) < 400 or re.search(r"(subscribe|log ?in) to (continue|keep) reading", text, re.I):
+                    continue
+                found.append({"title": data.get("title") or u, "url": u,
+                              "by": " · ".join(filter(None, [data.get("author"), src["name"]])),
+                              "paras": [p for p in text.split("\n") if p.strip()]})
+                if words(text) <= cap: break
+        except Exception as e:
+            print(f"SOURCE DOWN {src['name']}: {e}")
+            return None  # send without this section; next run moves on
+        if found:
+            best = min(found, key=lambda a: words(" ".join(a["paras"])))
+            state["seen"].append(best["url"])
+            return best
+        print(f"nothing new and readable at {src['name']}")
+    return None
+
+# ---------- pdf ----------
+def fonts():
+    d = Path("/usr/share/fonts/truetype/dejavu")
+    try:
+        pdfmetrics.registerFont(TTFont("Body", d / "DejaVuSerif.ttf"))
+        pdfmetrics.registerFont(TTFont("Bold", d / "DejaVuSerif-Bold.ttf"))
+        return "Body", "Bold"
+    except Exception:
+        return "Times-Roman", "Times-Bold"
+
+def build(items, missing, path, today):
+    body_f, bold_f = fonts()
+    body = ParagraphStyle("b", fontName=body_f, fontSize=12, leading=18, spaceAfter=9)
+    head = ParagraphStyle("h", parent=body, fontName=bold_f, fontSize=17, leading=22)
+    cover = ParagraphStyle("c", parent=head, fontSize=28, leading=36, alignment=1)
+    center = ParagraphStyle("m", parent=body, alignment=1)
+    minutes = lambda it: max(1, round(words(" ".join(it["paras"])) / CFG["words_per_minute"]))
+
+    class Doc(SimpleDocTemplate):
+        def afterFlowable(self, f):
+            if hasattr(f, "key"):
+                self.canv.bookmarkPage(f.key)
+                self.canv.addOutlineEntry(f.label, f.key, 0)
+
+    def marked(text, style, key, label):
+        p = Paragraph(text, style); p.key, p.label = key, label; return p
+
+    story = [Spacer(1, 1.8*inch), Paragraph(escape(CFG["name"]), cover), Spacer(1, 18),
+             Paragraph(today.strftime("%A, %B %d, %Y"), center), PageBreak(),
+             marked("Today’s Reading", head, "front", "Today’s Reading")]
+    for i, (section, it) in enumerate(items):
+        story.append(Paragraph(f'<a href="#s{i}" color="#1a4f8b">{escape(section)}: {escape(it["title"])}</a> ({minutes(it)} min)', body))
+    story.append(Paragraph(f"Total: {sum(minutes(it) for _, it in items)} minutes", body))
+    for m in missing:
+        story.append(Paragraph(f"Unavailable today: {escape(m)}", body))
+    for i, (section, it) in enumerate(items):
+        story += [PageBreak(), marked(escape(it["title"]), head, f"s{i}", f"{section}: {it['title']}"),
+                  Paragraph(escape(it["by"]), body)]
+        story += [Paragraph(escape(p), body) for p in it["paras"]]
+        story.append(Paragraph(f'<a href="{escape(it["url"])}" color="#1a4f8b">Source</a> · <a href="#front" color="#1a4f8b">Back to front page</a>', body))
+    Doc(str(path), pagesize=(4.5*inch, 7.5*inch), leftMargin=28, rightMargin=28,
+        topMargin=30, bottomMargin=30, title=CFG["name"]).build(story)
+
+def send(path, today):
+    addr, pw = os.environ["GMAIL_ADDRESS"], os.environ["GMAIL_APP_PASSWORD"]
+    msg = EmailMessage()
+    msg["From"] = msg["To"] = addr
+    msg["Subject"] = f"{CFG['name']}: {today:%a %b %d}"
+    msg.set_content("Today's paper is attached.")
+    msg.add_attachment(path.read_bytes(), maintype="application", subtype="pdf", filename=path.name)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(addr, pw); s.send_message(msg)
+
+def main():
+    today = dt.datetime.now(ZoneInfo(CFG["timezone"])).date()
+    state = {"books": {}, "turn": {}, "seen": []}
+    if STATE.exists(): state.update(json.loads(STATE.read_text()))
+    done, missing, used = {}, [], 0
+    order = sorted(CFG["sections"], key=lambda s: s["type"] != "book")  # books first
+    left = sum(s["type"] == "article" for s in order)
+    for s in order:
+        before = json.loads(json.dumps(state["books"]))
+        try:
+            if s["type"] == "book":
+                item = book_item(s, state)
+            else:
+                cap = (CFG["total_minutes"] * CFG["words_per_minute"] - used) / left
+                left -= 1
+                item = article_item(s, state, cap)
+        except Exception as e:
+            print(f"SECTION FAILED {s['title']}: {e}")
+            state["books"], item = before, None
+        if item:
+            done[s["title"]] = item; used += words(" ".join(item["paras"]))
+        else:
+            missing.append(s["title"])
+    if not done: sys.exit("Nothing to send.")
+    items = [(s["title"], done[s["title"]]) for s in CFG["sections"] if s["title"] in done]
+    out = ROOT / f"morning-paper-{today}.pdf"
+    build(items, missing, out, today)
+    send(out, today)
+    if os.environ.get("SAVE_PLACE", "true") == "true":
+        STATE.write_text(json.dumps(state, indent=1))
+    print("Sent.", "Missing:", missing or "none")
+
+if __name__ == "__main__":
+    main()

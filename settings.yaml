@@ -1,0 +1,31 @@
+name: "Nathan's Morning Paper"
+timezone: America/Chicago
+total_minutes: 20
+words_per_minute: 220
+book_portion_words: 750
+# Reading order is the order listed here.
+sections:
+  - title: Missions
+    type: article
+    sources:
+      - {name: Church Centered Missions, url: "https://churchcenteredmissions.org/articles/"}
+      - {name: Reaching and Teaching, url: "https://rtim.org/blog/"}
+  - title: Christ
+    type: book
+    books:   # read one after another
+      - {id: owen-glory, title: "The Glory of Christ", author: John Owen,
+         url: "https://www.ccel.org/ccel/o/owen/glory/cache/glory.txt"}
+  - title: The Doctrine of Man
+    type: book
+    books:
+      - {id: flavel-soul, title: "A Treatise of the Soul of Man", author: John Flavel,
+         url: "https://www.ccel.org/ccel/f/flavel/pneum/cache/pneum.txt"}
+  - title: Pastoral Ministry
+    type: article
+    sources:
+      - {name: ACBC, url: "https://biblicalcounseling.com/resource-library/articles/"}
+      - {name: 9Marks, url: "https://www.9marks.org/articles/"}
+      - {name: Reformation21, url: "https://www.reformation21.org/blog"}
+      - {name: For The Church, url: "https://ftc.co/blog/resource-library/series-index/pastoral-ministry-collection/"}
+      - {name: Founders, url: "https://founders.org/articles/"}
+      - {name: CCEF, url: "https://www.ccef.org/resources/"}
