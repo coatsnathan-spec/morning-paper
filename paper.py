@@ -177,7 +177,7 @@ def article_item(section, state, cap):
                 if words(text) <= cap: break
         except Exception as e:
             print(f"SOURCE DOWN {src['name']}: {e}")
-            return None  # send without this section; next run moves on
+            continue  # try the next source
         if found:
             best = min(found, key=lambda a: words(" ".join(a["paras"])))
             state["seen"].append(best["url"])
