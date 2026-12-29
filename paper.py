@@ -165,7 +165,8 @@ def build(items, missing, path, today):
              Paragraph(today.strftime("%A, %B %d, %Y"), center), PageBreak(),
              marked("Today’s Reading", head, "front", "Today’s Reading")]
     for i, (section, it) in enumerate(items):
-        story.append(Paragraph(f'<a href="#s{i}" color="#1a4f8b">{escape(section)}: {escape(it["title"])}</a> ({minutes(it)} min)', body))
+        link = f'<a href="{escape(it["url"])}" color="#1a4f8b">{escape(it["url"])}</a>'
+        story.append(Paragraph(f'<a href="#s{i}" color="#1a4f8b">{escape(section)}: {escape(it["title"])}</a> ({link}) · {minutes(it)} min', body))
     story.append(Paragraph(f"Total: {sum(minutes(it) for _, it in items)} minutes", body))
     for m in missing:
         story.append(Paragraph(f"Unavailable today: {escape(m)}", body))
