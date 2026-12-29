@@ -1,0 +1,32 @@
+# One Wikipedia article title per line
+The Return of the Prodigal Son (Rembrandt)
+The Calling of Saint Matthew (Caravaggio)
+The Tower of Babel (Bruegel)
+The Storm on the Sea of Galilee
+The Last Supper (Leonardo)
+The Angelus (Millet)
+Transfiguration (Raphael)
+The Incredulity of Saint Thomas (Caravaggio)
+Belshazzar's Feast (Rembrandt)
+The Light of the World (painting)
+The Gleaners
+Conversion on the Way to Damascus
+Supper at Emmaus (Caravaggio, London)
+Sacrifice of Isaac (Caravaggio)
+The Census at Bethlehem
+Annunciation (Leonardo)
+The Baptism of Christ (Verrocchio and Leonardo)
+Christ in the House of Martha and Mary (Velázquez)
+The Blind Leading the Blind
+The Wedding Feast at Cana
+The Descent from the Cross (Rubens)
+The Descent from the Cross (van der Weyden)
+Christ Crucified (Velázquez)
+The Fall of the Rebel Angels (Bruegel)
+Moses Breaking the Tablets of the Law
+The Denial of Saint Peter (Caravaggio)
+Daniel in the Lions' Den (Rubens)
+The Entombment of Christ (Caravaggio)
+Isenheim Altarpiece
+Adoration of the Magi (Leonardo)
+The Adoration of the Shepherds (Poussin)

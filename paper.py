@@ -74,6 +74,57 @@ def book_item(section, state):
     return {"title": book["title"], "by": f"{book['author']} · portion {i+1} of {len(parts)}",
             "paras": parts[i], "url": book["url"]}
 
+# ---------- proverb and painting ----------
+def proverb_item(today):
+    key = os.environ.get("ESV_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("ESV_API_KEY secret is missing")
+    params = {"q": f"Proverbs {today.day}", "include-headings": "false", "include-footnotes": "false",
+              "include-passage-references": "false", "include-short-copyright": "false",
+              "include-verse-numbers": "true", "include-first-verse-numbers": "true"}
+    for n in range(3):
+        try:
+            r = requests.get("https://api.esv.org/v3/passage/text/", params=params,
+                             headers={"Authorization": "Token " + key}, timeout=30)
+            r.raise_for_status()
+            break
+        except requests.RequestException:
+            if n == 2: raise
+            time.sleep(10)
+    text = "".join(r.json()["passages"])
+    verses = [re.sub(r"^\[(\d+)\]", r"\1 ", " ".join(v.split()))
+              for v in re.split(r"(?=\[\d+\])", text) if v.strip()]
+    if not verses:
+        raise RuntimeError("ESV returned no text")
+    return {"title": f"Proverbs {today.day}", "paras": verses,
+            "by": "Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), "
+                  "© 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.",
+            "url": f"https://www.esv.org/Proverbs+{today.day}/"}
+
+def painting(today):
+    """Return (image path, caption) for today's painting, or None."""
+    listing = ROOT / "paintings.txt"
+    if not listing.exists(): return None
+    titles = [t.strip() for t in listing.read_text(encoding="utf-8").splitlines()
+              if t.strip() and not t.startswith("#")]
+    agent = {"User-Agent": "MorningPaper/1.0 (https://github.com/coatsnathan-spec/morning-paper)"}
+    for step in range(min(5, len(titles))):
+        title = titles[(today.toordinal() + step) % len(titles)]
+        try:
+            q = {"action": "query", "format": "json", "redirects": 1, "titles": title,
+                 "prop": "pageimages|description", "pithumbsize": 960, "pilicense": "free"}
+            r = requests.get("https://en.wikipedia.org/w/api.php", params=q, headers=agent, timeout=30)
+            r.raise_for_status()
+            info = next(iter(r.json()["query"]["pages"].values()))
+            img = requests.get(info["thumbnail"]["source"], headers=agent, timeout=30)
+            img.raise_for_status()
+            path = Path("/tmp/painting.jpg"); path.write_bytes(img.content)
+            name = re.sub(r" \([^)]*\)$", "", info["title"])
+            return path, ", ".join(filter(None, [name, info.get("description")]))
+        except Exception as e:
+            print(f"painting failed ({title}): {e!r}")
+    return None
+
 # ---------- articles ----------
 SKIP = re.compile(r"/(tag|category|author|page|topic|topic-index|series|series-index|about|donate|store|podcast|events?)(/|$)")
 
@@ -174,10 +225,12 @@ def build(items, missing, path, today):
 
     story = [Spacer(1, 0.4*inch), Paragraph(escape(CFG["name"]), cover), Spacer(1, 12),
              Paragraph(today.strftime("%A, %B %d, %Y"), center)]
-    art = ROOT / "cover.jpg"
+    art, caption = painting(today) or (ROOT / "cover.jpg", "")
     if art.exists():
         try:
             story += [Spacer(1, 24), Image(str(art), width=6*inch, height=5.8*inch, kind="proportional")]
+            if caption:
+                story += [Spacer(1, 8), Paragraph(escape(caption), center)]
         except Exception as e:
             print(f"cover art skipped: {e}")
     story += [PageBreak(), marked("Today’s Reading", head, "front", "Today’s Reading")]
@@ -237,12 +290,14 @@ def main():
     state = {"books": {}, "turn": {}, "seen": []}
     if STATE.exists(): state.update(json.loads(STATE.read_text()))
     done, missing, used = {}, [], 0
-    order = sorted(CFG["sections"], key=lambda s: s["type"] != "book")  # books first
+    order = sorted(CFG["sections"], key=lambda s: s["type"] == "article")  # books first
     left = sum(s["type"] == "article" for s in order)
     for s in order:
         before = json.loads(json.dumps(state["books"]))
         try:
-            if s["type"] == "book":
+            if s["type"] == "proverb":
+                item = proverb_item(today)
+            elif s["type"] == "book":
                 item = book_item(s, state)
             else:
                 cap = (CFG["total_minutes"] * CFG["words_per_minute"] - used) / left
