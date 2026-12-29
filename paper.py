@@ -126,6 +126,18 @@ def painting(today):
     return None
 
 # ---------- articles ----------
+def is_transcript(url, title, text):
+    """True for podcast or video transcripts and episode pages."""
+    if re.search(r"podcast|transcript|\bepisode\b", f"{url} {title}", re.I):
+        return True
+    opening = text[:1500]
+    if re.search(r"welcome (back )?to .{0,60}podcast|\b(in|on) (this|today.s) episode|"
+                 r"\b(episode|podcast|audio) transcript\b|listen to (this|the) (episode|podcast)", opening, re.I):
+        return True
+    # many "Name:" lines suggest a recorded conversation
+    speakers = re.findall(r"(?m)^\W*(?:Speaker \d|Host|Guest|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\W*:\s", text)
+    return len(speakers) >= 8
+
 SKIP = re.compile(r"/(tag|category|author|page|topic|topic-index|series|series-index|about|donate|store|podcast|events?)(/|$)")
 
 def links(src):
@@ -171,6 +183,8 @@ def article_item(section, state, cap):
                 # short pages are usually teasers, videos or paywalls
                 if words(text) < 400 or re.search(r"(subscribe|log ?in) to (continue|keep) reading", text, re.I):
                     continue
+                if is_transcript(u, data.get("title"), text):
+                    print(f"  skipped transcript: {u}"); continue
                 found.append({"title": data.get("title") or u, "url": u,
                               "by": " · ".join(filter(None, [data.get("author"), src["name"]])),
                               "paras": [p for p in text.split("\n") if p.strip()]})
