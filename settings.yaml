@@ -16,7 +16,6 @@ sections:
     type: article
     sources:
       - {name: ACBC, url: "https://biblicalcounseling.com/resource-library/articles/"}
-      - {name: CCEF, url: "https://www.ccef.org/resources/"}
       - {name: CBCD, url: "https://cbcd.squarespace.com/blog"}
   - title: Pastoral Ministry
     type: article
