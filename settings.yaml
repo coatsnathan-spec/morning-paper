@@ -22,8 +22,7 @@ sections:
     type: article
     sources:
       - {name: 9Marks, url: "https://www.9marks.org/articles/"}
-      -       - {name: The Gospel Coalition, url: "https://www.thegospelcoalition.org/topics/pastoral-ministry/"}
+      - {name: The Gospel Coalition, url: "https://www.thegospelcoalition.org/topics/pastoral-ministry/"}
       - {name: For The Church, url: "https://ftc.co/blog/resource-library/series-index/pastoral-ministry-collection/"}
       - {name: Founders, url: "https://founders.org/articles/"}
-      - {name: CCEF, url: "https://www.ccef.org/resources/"}
       - {name: Desiring God, url: "https://www.desiringgod.org/topics/pastoral-ministry/articles"}
