@@ -5,7 +5,7 @@ words_per_minute: 220
 book_portion_words: 750
 # Reading order is the order listed here.
 sections:
-  -   - title: Daily Proverb
+  - title: Daily Proverb
     type: proverb
   - title: Missions
     type: article
