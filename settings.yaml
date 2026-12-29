@@ -5,11 +5,8 @@ words_per_minute: 220
 book_portion_words: 750
 # Reading order is the order listed here.
 sections:
-  - title: Christ
-    type: book
-    books:   # read one after another
-      - {id: owen-glory, title: "The Glory of Christ", author: John Owen,
-         url: "https://www.ccel.org/ccel/o/owen/glory/cache/glory.txt"}
+  -   - title: Daily Proverb
+    type: proverb
   - title: Missions
     type: article
     sources:
