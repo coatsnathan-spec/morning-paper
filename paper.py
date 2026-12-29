@@ -112,7 +112,7 @@ def article_item(section, state, cap):
             found = []
             for u in new:
                 try:
-                    data = trafilatura.bare_extraction(fetch(u, 2).text, url=u, with_metadata=True)
+                    data = trafilatura.bare_extraction(fetch(u, 2).text, url=u, with_metadata=True, include_formatting=True)
                 except Exception as e:
                     print(f"  skipped {u}: {e}"); continue
                 if data and not isinstance(data, dict): data = data.as_dict()
@@ -135,6 +135,16 @@ def article_item(section, state, cap):
     return None
 
 # ---------- pdf ----------
+def clean(p):
+    """Return (plain text, is_heading) for a paragraph with formatting marks."""
+    p = p.strip()
+    bold_line = re.fullmatch(r"\*\*[^*]+\*\*", p) and words(p) <= 15
+    is_head = bool(re.match(r"#{1,6} ", p) or bold_line)
+    p = re.sub(r"^#{1,6} +", "", p)
+    p = re.sub(r"\*\*(.+?)\*\*", r"\1", p)
+    p = re.sub(r"(?<![\w*])\*(?!\s)([^*]+?)(?<!\s)\*(?![\w*])", r"\1", p)
+    return p, is_head
+
 def fonts():
     d = Path("/usr/share/fonts/truetype/dejavu")
     try:
@@ -149,6 +159,7 @@ def build(items, missing, path, today):
     body = ParagraphStyle("b", fontName=body_f, fontSize=12, leading=18, spaceAfter=9)
     head = ParagraphStyle("h", parent=body, fontName=bold_f, fontSize=17, leading=22)
     cover = ParagraphStyle("c", parent=head, fontSize=28, leading=36, alignment=1)
+    subhead = ParagraphStyle("s", parent=body, fontName=bold_f, keepWithNext=1, spaceBefore=6)
     center = ParagraphStyle("m", parent=body, alignment=1)
     minutes = lambda it: max(1, round(words(" ".join(it["paras"])) / CFG["words_per_minute"]))
 
@@ -166,14 +177,17 @@ def build(items, missing, path, today):
              marked("Today’s Reading", head, "front", "Today’s Reading")]
     for i, (section, it) in enumerate(items):
         link = f'<a href="{escape(it["url"])}" color="#1a4f8b">{escape(it["url"])}</a>'
-        story.append(Paragraph(f'<a href="#s{i}" color="#1a4f8b">{escape(section)}: {escape(it["title"])}</a> ({link}) · {minutes(it)} min', body))
+        story.append(Paragraph(f'<a href="#s{i}" color="#000000">{escape(section)}: {escape(it["title"])}</a> ({link}) · {minutes(it)} min', body))
     story.append(Paragraph(f"Total: {sum(minutes(it) for _, it in items)} minutes", body))
     for m in missing:
         story.append(Paragraph(f"Unavailable today: {escape(m)}", body))
     for i, (section, it) in enumerate(items):
         story += [PageBreak(), marked(escape(it["title"]), head, f"s{i}", f"{section}: {it['title']}"),
                   Paragraph(escape(it["by"]), body)]
-        story += [Paragraph(escape(p), body) for p in it["paras"]]
+        for p in it["paras"]:
+            text, is_head = clean(p)
+            if text:
+                story.append(Paragraph(escape(text), subhead if is_head else body))
         story.append(Paragraph(f'<a href="{escape(it["url"])}" color="#1a4f8b">Source</a> · <a href="#front" color="#1a4f8b">Back to front page</a>', body))
     Doc(str(path), pagesize=(8.5*inch, 11*inch), leftMargin=72, rightMargin=72,
         topMargin=72, bottomMargin=72, title=CFG["name"]).build(story)
