@@ -1,4 +1,4 @@
-import datetime as dt, json, os, re, smtplib, sys, time, urllib.robotparser
+import datetime as dt, json, os, re, smtplib, ssl, sys, time, urllib.robotparser
 from email.message import EmailMessage
 from html import escape
 from pathlib import Path
@@ -178,14 +178,38 @@ def build(items, missing, path, today):
         topMargin=30, bottomMargin=30, title=CFG["name"]).build(story)
 
 def send(path, today):
-    addr, pw = os.environ["GMAIL_ADDRESS"], os.environ["GMAIL_APP_PASSWORD"]
+    addr = os.environ.get("GMAIL_ADDRESS", "").strip()
+    pw = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())  # drops spaces and line breaks
+    if "@" not in addr:
+        sys.exit("GMAIL_ADDRESS secret is missing or is not an email address.")
+    if len(pw) != 16 or not (pw.isascii() and pw.isalpha()):
+        sys.exit(f"GMAIL_APP_PASSWORD should be 16 letters; got {len(pw)} characters. "
+                 "Create a new app password and save the secret again.")
     msg = EmailMessage()
     msg["From"] = msg["To"] = addr
     msg["Subject"] = f"{CFG['name']}: {today:%a %b %d}"
     msg.set_content("Today's paper is attached.")
     msg.add_attachment(path.read_bytes(), maintype="application", subtype="pdf", filename=path.name)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
-        s.login(addr, pw); s.send_message(msg)
+    print(f"PDF size: {path.stat().st_size // 1024} KB")
+    for attempt, port in enumerate((465, 587, 465, 587)):
+        smtp = None
+        try:
+            if port == 465:
+                smtp = smtplib.SMTP_SSL("smtp.gmail.com", port, timeout=60)
+            else:
+                smtp = smtplib.SMTP("smtp.gmail.com", port, timeout=60)
+                smtp.starttls(context=ssl.create_default_context())
+            smtp.login(addr, pw)
+            break
+        except smtplib.SMTPAuthenticationError:
+            sys.exit("Gmail rejected the sign-in. Check the address and make a new app password.")
+        except (smtplib.SMTPException, OSError) as e:
+            print(f"Sign-in on port {port} failed: {e}")
+            if smtp: smtp.close()
+            if attempt == 3: raise
+            time.sleep(20)
+    with smtp:
+        smtp.send_message(msg)  # not retried, to avoid sending twice
 
 def main():
     today = dt.datetime.now(ZoneInfo(CFG["timezone"])).date()
