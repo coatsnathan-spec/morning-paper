@@ -12,6 +12,7 @@ sections:
     sources:
       - {name: Church Centered Missions, url: "https://churchcenteredmissions.org/articles/"}
       - {name: Reaching and Teaching, url: "https://rtim.org/blog/"}
+      - {name: IMB, url: "https://www.imb.org/newsroom/"}
   - title: Biblical Counseling
     type: article
     sources:
