@@ -109,7 +109,7 @@ def painting(today):
               if t.strip() and not t.startswith("#")]
     agent = {"User-Agent": "MorningPaper/1.0 (https://github.com/coatsnathan-spec/morning-paper)"}
     for step in range(min(5, len(titles))):
-        title = titles[(today.toordinal() + step) % len(titles)]
+        title = titles[(today.toordinal() + step * 11) % len(titles)]
         try:
             q = {"action": "query", "format": "json", "redirects": 1, "titles": title,
                  "prop": "pageimages|description", "pithumbsize": 960, "pilicense": "free"}
