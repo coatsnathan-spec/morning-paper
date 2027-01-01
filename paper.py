@@ -363,6 +363,10 @@ class FrontPage(Flowable):
                 for k in range(1, len(rest)):
                     c.setLineWidth(0.8); c.line(k * cw, y - 6, k * cw, bottom)
                 y = bottom
+        for i, (_, it) in enumerate(self.items):  # resolution sits at the very bottom
+            if not it.get("front", True):
+                rule(y)
+                y = story(i, 0, y, W, False) - 8
         if self.missing:
             y = block("Unavailable today: " + ", ".join(self.missing), italic, 10, 0, y - 4, W) - 4
         rule(y, 2.5); rule(y - 4)
