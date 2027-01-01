@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
-import feedparser, requests, trafilatura, yaml
+import feedparser, lxml.html, requests, trafilatura, yaml
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
@@ -125,6 +125,40 @@ def painting(today):
         except Exception as e:
             print(f"painting failed ({title}): {e!r}")
     return None
+
+# ---------- resolutions ----------
+def parse_resolutions(page):
+    found = {}
+    for el in lxml.html.fromstring(page).iter("p", "li"):
+        if el.tag == "p" and any(a.tag == "li" for a in el.iterancestors()):
+            continue
+        text = " ".join(el.text_content().split())
+        m = re.match(r"(\d{1,2})\s*[.\-]\s*(?=[A-Z])", text)
+        if m:
+            n, text = int(m.group(1)), text[m.end():]
+        elif el.tag == "li" and el.getparent().tag == "ol":
+            siblings = el.getparent().findall("li")
+            n = int(el.get("value") or int(el.getparent().get("start", 1)) + siblings.index(el))
+            if "Resolved" not in text and "benevolence" not in text: continue
+        else:
+            continue
+        if 1 <= n <= 70: found.setdefault(n, text)
+    return found
+
+def resolution_item(section, today):
+    url = section["url"]
+    path = ROOT / "books" / "edwards-resolutions.json"
+    if not path.exists():
+        found = parse_resolutions(fetch(url).content)
+        if len(found) != 70:
+            raise RuntimeError(f"expected 70 resolutions, found {len(found)}; "
+                               f"missing {sorted(set(range(1, 71)) - set(found))}")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps([found[n] for n in range(1, 71)], ensure_ascii=False, indent=1))
+    all_ = json.loads(path.read_text())
+    n = (today.timetuple().tm_yday - 1) % len(all_)  # January 1 is Resolution 1
+    return {"title": f"Resolution {n + 1}", "by": "Jonathan Edwards", "paras": [all_[n]],
+            "url": url, "front": False}
 
 # ---------- articles ----------
 def is_transcript(url, title, text):
@@ -318,10 +352,11 @@ class FrontPage(Flowable):
             c.linkRect("", f"s{i}", (x, y_, x + width, top), relative=1)
             return y_
 
-        if self.items:
-            y = story(0, 0, y, W, True) - 8
+        shown = [i for i, (_, it) in enumerate(self.items) if it.get("front", True)]
+        if shown:
+            y = story(shown[0], 0, y, W, True) - 8
             rule(y)
-            rest = range(1, len(self.items))
+            rest = shown[1:]
             if rest:
                 cw = W / len(rest)
                 bottom = min([story(i, k * cw + 8, y, cw - 16, False) for k, i in enumerate(rest)]) - 8
@@ -433,7 +468,9 @@ def main():
     for s in order:
         before = json.loads(json.dumps(state["books"]))
         try:
-            if s["type"] == "proverb":
+            if s["type"] == "resolution":
+                item = resolution_item(s, today)
+            elif s["type"] == "proverb":
                 item = proverb_item(today)
             elif s["type"] == "book":
                 item = book_item(s, state)
