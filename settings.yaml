@@ -26,3 +26,6 @@ sections:
       - {name: For The Church, url: "https://ftc.co/blog/resource-library/series-index/pastoral-ministry-collection/"}
       - {name: Founders, url: "https://founders.org/articles/"}
       - {name: Desiring God, url: "https://www.desiringgod.org/topics/pastoral-ministry/articles"}
+  - title: Resolutions
+    type: resolution
+    url: "https://www.desiringgod.org/articles/the-resolutions-of-jonathan-edwards"
