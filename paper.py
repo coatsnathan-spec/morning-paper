@@ -9,7 +9,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak, Image
+from reportlab.platypus import SimpleDocTemplate, Paragraph, PageBreak, Flowable, Spacer
+from reportlab.lib.utils import ImageReader
 
 ROOT = Path(__file__).parent
 CFG = yaml.safe_load((ROOT / "settings.yaml").read_text())
@@ -199,6 +200,138 @@ def article_item(section, state, cap):
         print(f"nothing new and readable at {src['name']}")
     return None
 
+# ---------- front page ----------
+PSALM_VERSES = [int(n) for n in """6 12 8 8 12 10 17 9 20 18 7 8 6 7 5 11 15 50 14 9 13 31 6 10 22 12 14 9 11 12
+24 11 22 22 28 12 40 22 13 17 13 11 5 26 17 11 9 14 20 23 19 9 6 7 23 13 11 11 17 12 8 12 11 10 13 20 7 35 36 5
+24 20 28 23 10 12 20 72 13 19 16 8 18 12 13 17 7 18 52 17 16 15 5 23 11 13 12 9 9 5 8 28 22 35 45 48 43 13 31 7
+10 10 9 8 18 19 2 29 176 7 8 9 4 8 5 6 5 6 8 8 3 18 3 3 21 26 9 8 24 13 10 7 12 15 21 10 20 14 9 6""".split()]
+
+def psalm_of_the_day(today):
+    """A scattered but non-repeating walk through every verse of Psalms."""
+    n = today.toordinal() * 1009 % sum(PSALM_VERSES)
+    for chapter, count in enumerate(PSALM_VERSES, 1):
+        if n < count: break
+        n -= count
+    ref = f"Psalm {chapter}:{n + 1}"
+    try:
+        params = {"q": ref, "include-headings": "false", "include-footnotes": "false",
+                  "include-passage-references": "false", "include-short-copyright": "false",
+                  "include-verse-numbers": "false", "include-first-verse-numbers": "false"}
+        r = requests.get("https://api.esv.org/v3/passage/text/", params=params, timeout=30,
+                         headers={"Authorization": "Token " + os.environ["ESV_API_KEY"].strip()})
+        r.raise_for_status()
+        return " ".join("".join(r.json()["passages"]).split()), ref
+    except Exception as e:
+        print(f"psalm failed: {e!r}")
+        return None
+
+def font(name, file, fallback):
+    """Download a free Google font once per run; fall back if that fails."""
+    path = Path("/tmp") / (name + ".ttf")
+    try:
+        if not path.exists():
+            r = requests.get("https://raw.githubusercontent.com/google/fonts/main/ofl/" + file, timeout=30)
+            r.raise_for_status()
+            path.write_bytes(r.content)
+        pdfmetrics.registerFont(TTFont(name, path))
+        return name
+    except Exception as e:
+        print(f"font {name} unavailable: {e!r}")
+        return fallback
+
+class FrontPage(Flowable):
+    def __init__(self, items, missing, today, total):
+        super().__init__()
+        self.items, self.missing, self.today, self.total = items, missing, today, total
+
+    def wrap(self, w, h):
+        self.width, self.height = w, h - 2
+        return self.width, self.height
+
+    def draw(self):
+        c, W, y = self.canv, self.width, self.height
+        today = self.today
+        black = font("Masthead", "unifrakturmaguntia/UnifrakturMaguntia-Book.ttf", "Times-Bold")
+        headline = font("Headline", "dmserifdisplay/DMSerifDisplay-Regular.ttf", "Times-Bold")
+        text = font("Garamond", "ebgaramond/EBGaramond%5Bwght%5D.ttf", "Times-Roman")
+        italic = font("GaramondItalic", "ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf", "Times-Italic")
+
+        def rule(at, thick=0.8):
+            c.setLineWidth(thick); c.line(0, at, W, at)
+
+        def block(words_, face, size, x, top, width):
+            style = ParagraphStyle("f", fontName=face, fontSize=size, leading=size * 1.15, alignment=1)
+            p = Paragraph(escape(words_), style)
+            _, h = p.wrap(width, 1000)
+            p.drawOn(c, x, top - h)
+            return top - h
+
+        y -= 12
+        c.setFont(text, 12)
+        c.drawString(0, y, f"Edition No. {today.timetuple().tm_yday}")
+        c.drawRightString(W, y, f"{self.total} minutes")
+        size = 60
+        while pdfmetrics.stringWidth(CFG["name"], black, size) > W: size -= 1
+        y -= size + 8
+        c.setFont(black, size); c.drawCentredString(W / 2, y, CFG["name"])
+        y -= 20; rule(y, 2.5); rule(y - 4)
+        y -= 23; c.setFont(text, 13)
+        c.drawCentredString(W / 2, y, f"{today:%A, %B} {today.day}, {today.year}")
+        y -= 10; rule(y)
+
+        art, caption = painting(today) or (ROOT / "cover.jpg", "")
+        box = 226
+        if art.exists():
+            try:
+                img = ImageReader(str(art))
+                iw, ih = img.getSize()
+                k = min(W / iw, box / ih)
+                c.drawImage(img, (W - iw * k) / 2, y - 8 - box + (box - ih * k) / 2, iw * k, ih * k)
+            except Exception as e:
+                print(f"cover art skipped: {e!r}")
+        y -= box + 14
+        if caption:
+            y = block(caption, italic, 8.5, 0, y, W) - 4
+
+        verse = psalm_of_the_day(today)
+        rule(y); y -= 6
+        if verse:
+            words_, ref = verse
+            size = 14 if len(words_) < 180 else 11.5
+            y = block(f"{words_}  {ref} (ESV)", italic, size, 20, y, W - 40) - 6
+            rule(y)
+
+        def story(i, x, top, width, big):
+            section, it = self.items[i]
+            c.setFont(text, 9.5)
+            label = section.upper()
+            y_ = top - 14
+            if pdfmetrics.stringWidth(label, text, 9.5) <= width:
+                c.drawCentredString(x + width / 2, y_, label); y_ -= 5
+            else:
+                y_ = block(label, text, 9.5, x, top - 4, width) - 3
+            size = 25 if big else 15
+            if len(it["title"]) > 60: size -= 2
+            y_ = block(it["title"], headline, size, x, y_, width)
+            by = "" if it["title"].startswith("Proverbs ") else it["by"].split(" · ")[-1]
+            if by: y_ = block(by, italic, 10.5, x, y_ - 3, width)
+            c.linkRect("", f"s{i}", (x, y_, x + width, top), relative=1)
+            return y_
+
+        if self.items:
+            y = story(0, 0, y, W, True) - 8
+            rule(y)
+            rest = range(1, len(self.items))
+            if rest:
+                cw = W / len(rest)
+                bottom = min([story(i, k * cw + 8, y, cw - 16, False) for k, i in enumerate(rest)]) - 8
+                for k in range(1, len(rest)):
+                    c.setLineWidth(0.8); c.line(k * cw, y - 6, k * cw, bottom)
+                y = bottom
+        if self.missing:
+            y = block("Unavailable today: " + ", ".join(self.missing), italic, 10, 0, y - 4, W) - 4
+        rule(y, 2.5); rule(y - 4)
+
 # ---------- pdf ----------
 def clean(p):
     """Return (plain text, is_heading) for a paragraph with formatting marks."""
@@ -237,17 +370,8 @@ def build(items, missing, path, today):
     def marked(text, style, key, label):
         p = Paragraph(text, style); p.key, p.label = key, label; return p
 
-    story = [Spacer(1, 0.4*inch), Paragraph(escape(CFG["name"]), cover), Spacer(1, 12),
-             Paragraph(today.strftime("%A, %B %d, %Y"), center)]
-    art, caption = painting(today) or (ROOT / "cover.jpg", "")
-    if art.exists():
-        try:
-            story += [Spacer(1, 24), Image(str(art), width=6*inch, height=5.8*inch, kind="proportional")]
-            if caption:
-                story += [Spacer(1, 8), Paragraph(escape(caption), center)]
-        except Exception as e:
-            print(f"cover art skipped: {e}")
-    story += [PageBreak(), marked("Today’s Reading", head, "front", "Today’s Reading")]
+    story = [FrontPage(items, missing, today, sum(minutes(it) for _, it in items)), PageBreak(),
+             marked("Today’s Reading", head, "front", "Today’s Reading")]
     for i, (section, it) in enumerate(items):
         link = f'<a href="{escape(it["url"])}" color="#1a4f8b">{escape(it["url"])}</a>'
         story.append(Paragraph(f'<a href="#s{i}" color="#000000">{escape(section)}: {escape(it["title"])}</a> ({link}) · {minutes(it)} min', body))
